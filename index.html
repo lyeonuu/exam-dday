@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시험 D-day 계획</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>시험 D-day 계획</h1>
+    <p id="today"></p>
+  </header>
+
+  <p id="storage-error" class="error" role="alert"></p>
+
+  <section id="exams" aria-label="시험 목록"></section>
+
+  <section class="add">
+    <h2>시험 등록</h2>
+    <form id="exam-form" novalidate>
+      <label>시험 이름
+        <input name="name" maxlength="40" autocomplete="off" placeholder="예) 자격증 필기">
+      </label>
+      <label>시험일
+        <input name="date" type="date">
+      </label>
+      <div class="pair">
+        <label>전체 분량
+          <input name="total" inputmode="numeric" autocomplete="off" placeholder="예) 100">
+        </label>
+        <label>단위
+          <input name="unit" maxlength="6" autocomplete="off" placeholder="예) 쪽">
+        </label>
+      </div>
+      <p id="form-error" class="error" role="alert"></p>
+      <button type="submit">등록하기</button>
+    </form>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

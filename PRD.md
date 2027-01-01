@@ -34,7 +34,7 @@
 
 - HTML + CSS + Vanilla JavaScript (외부 라이브러리 없음)
 - 데이터 저장: localStorage (이 브라우저 안에만 저장)
-- 배포: Vercel
+- 배포: GitHub Pages
 
 ## 5. 화면 구성
 

@@ -28,10 +28,14 @@ function load() {
   let raw;
   try { raw = JSON.parse(localStorage.getItem(KEY)); } catch { raw = null; }
   const exams = Array.isArray(raw?.exams) ? raw.exams : [];
-  return {
-    exams: exams.filter((e) => e && typeof e.id === 'string' && typeof e.name === 'string' &&
-      typeof e.unit === 'string' && typeof e.date === 'string' && isDate(e.date) && isCount(e.total, 1)),
-  };
+  const valid = exams.filter((e) => e && typeof e.id === 'string' && typeof e.name === 'string' &&
+      typeof e.unit === 'string' && typeof e.date === 'string' && isDate(e.date) && isCount(e.total, 1));
+  return { exams: valid.map((e) => ({ ...e, logs: readLogs(e.logs) })) };
+}
+// logs = { '2027-01-01': 10, ... } 날짜마다 그날 한 양 하나
+function readLogs(logs) {
+  if (!logs || typeof logs !== 'object') return {};
+  return Object.fromEntries(Object.entries(logs).filter(([date, n]) => isDate(date) && isCount(n, 0)));
 }
 function save() {
   try {
@@ -51,11 +55,18 @@ function makePlan(exam, today) {
   const now = toTime(today);
   const end = toTime(exam.date);
   const studyDays = countStudyDays(now, end);
+  const nextDays = countStudyDays(now + DAY, end);
+  const doneToday = exam.logs[today] ?? 0;
+  const doneBefore = Object.entries(exam.logs).reduce((sum, [date, n]) => (date === today ? sum : sum + n), 0);
+  const leftToday = Math.max(0, exam.total - doneBefore); // 오늘 시작할 때 남아 있던 양
+  const remaining = Math.max(0, leftToday - doneToday);
   return {
     daysLeft: Math.round((end - now) / DAY),
     studyDays,
-    remaining: exam.total,
-    goal: studyDays ? Math.ceil(exam.total / studyDays) : 0,
+    leftToday,
+    remaining,
+    goal: studyDays ? Math.ceil(leftToday / studyDays) : 0,
+    nextGoal: nextDays ? Math.ceil(remaining / nextDays) : null,
   };
 }
 
@@ -82,10 +93,16 @@ function renderCard(exam, today) {
 
   if (plan.daysLeft < 0) {
     card.append(el('p', 'goal-label', '시험일이 지났습니다.'));
+  } else if (plan.remaining === 0) {
+    card.append(el('p', 'goal-label', '오늘 목표'), el('p', 'goal message', '전체 분량을 끝냈습니다'));
   } else {
     card.append(el('p', 'goal-label', '오늘 목표'), el('p', 'goal', amount(plan.goal)));
   }
   card.append(el('p', 'sub detail', `남은 분량 ${amount(plan.remaining)} / 전체 ${amount(exam.total)}, 남은 공부일 ${plan.studyDays}일`));
+  if (today in exam.logs && plan.remaining > 0 && plan.nextGoal !== null) {
+    card.append(el('p', 'next', `다음 공부일부터 하루 ${amount(plan.nextGoal)}`));
+  }
+  if (plan.daysLeft >= 0) card.append(renderLogForm(exam, today, plan));
 
   const del = el('button', 'delete', '시험 삭제');
   del.type = 'button';
@@ -100,8 +117,42 @@ function renderCard(exam, today) {
   return card;
 }
 
+function renderLogForm(exam, today, plan) {
+  const form = el('form', 'log');
+  form.noValidate = true;
+  const label = el('label', '', `오늘 한 양 (${exam.unit})`);
+  const input = el('input');
+  input.inputMode = 'numeric';
+  input.autocomplete = 'off';
+  input.value = exam.logs[today] ?? '';
+  label.append(input);
+  const button = el('button', '', '저장');
+  button.type = 'submit';
+  const error = el('p', 'error');
+  error.setAttribute('role', 'alert');
+  form.append(label, button, error);
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const now = todayText();
+    if (now !== today) { render(); return; } // 자정이 지났으면 새 날짜 화면부터 보여준다
+    const n = readCount(input.value, 0, plan.leftToday);
+    if (n === null) {
+      error.textContent = `0부터 ${plan.leftToday.toLocaleString('ko-KR')}까지의 정수로 입력하세요.`;
+      input.focus();
+      return;
+    }
+    exam.logs[today] = n;
+    save();
+    render();
+  });
+  return form;
+}
+
+let shownDate = '';
 function render() {
   const today = todayText();
+  shownDate = today;
   $('today').textContent = `오늘은 ${showDate(today)}`;
   const cards = state.exams.map((exam) => renderCard(exam, today));
   $('exams').replaceChildren(...(cards.length ? cards : [el('p', 'empty', '등록한 시험이 없습니다. 아래에서 첫 시험을 등록하세요.')]));
@@ -135,12 +186,12 @@ $('exam-form').addEventListener('submit', (event) => {
     form.elements[problem[0]].focus();
     return;
   }
-  state.exams.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, name, date, total, unit });
+  state.exams.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, name, date, total, unit, logs: {} });
   save();
   form.reset();
   render();
 });
 
 // 앱을 켜 둔 채 날짜가 바뀌어도 다시 볼 때 오늘 기준으로 계산한다
-document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && shownDate !== todayText()) render(); });
 render();

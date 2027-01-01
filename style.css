@@ -60,3 +60,9 @@ form button { border: 0; background: var(--ink); color: #fff; }
 .log { grid-template-columns: 1fr auto; align-items: end; gap: 8px; margin-top: 14px; }
 .log button { padding: 0 20px; }
 .log .error { grid-column: 1 / -1; }
+
+.rest { margin-top: 20px; }
+.rest h2 { font-size: 14px; }
+#rest-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-top: 6px; }
+#rest-days button { min-height: 44px; padding: 0; border: 1px solid #8f99b3; background: #fff; color: var(--ink); font-weight: 500; }
+#rest-days button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 700; }

@@ -30,7 +30,8 @@ function load() {
   const exams = Array.isArray(raw?.exams) ? raw.exams : [];
   const valid = exams.filter((e) => e && typeof e.id === 'string' && typeof e.name === 'string' &&
       typeof e.unit === 'string' && typeof e.date === 'string' && isDate(e.date) && isCount(e.total, 1));
-  return { exams: valid.map((e) => ({ ...e, logs: readLogs(e.logs) })) };
+  const restDays = Array.isArray(raw?.restDays) ? [...new Set(raw.restDays)].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : [];
+  return { exams: valid.map((e) => ({ ...e, logs: readLogs(e.logs) })), restDays };
 }
 // logs = { '2027-01-01': 10, ... } 날짜마다 그날 한 양 하나
 function readLogs(logs) {
@@ -48,14 +49,21 @@ function save() {
 const state = load();
 
 /* ---------- 계산 ---------- */
+// from부터 to까지(양 끝 포함) 쉬는 요일을 뺀 날 수
 function countStudyDays(from, to) {
-  return Math.max(0, Math.round((to - from) / DAY) + 1);
+  const days = Math.max(0, Math.round((to - from) / DAY) + 1);
+  let count = Math.floor(days / 7) * (7 - state.restDays.length);
+  for (let i = 0; i < days % 7; i++) {
+    if (!state.restDays.includes(weekday(from + i * DAY))) count++;
+  }
+  return count;
 }
 function makePlan(exam, today) {
   const now = toTime(today);
   const end = toTime(exam.date);
   const studyDays = countStudyDays(now, end);
   const nextDays = countStudyDays(now + DAY, end);
+  const isRest = state.restDays.includes(weekday(now));
   const doneToday = exam.logs[today] ?? 0;
   const doneBefore = Object.entries(exam.logs).reduce((sum, [date, n]) => (date === today ? sum : sum + n), 0);
   const leftToday = Math.max(0, exam.total - doneBefore); // 오늘 시작할 때 남아 있던 양
@@ -63,9 +71,10 @@ function makePlan(exam, today) {
   return {
     daysLeft: Math.round((end - now) / DAY),
     studyDays,
+    isRest,
     leftToday,
     remaining,
-    goal: studyDays ? Math.ceil(leftToday / studyDays) : 0,
+    goal: studyDays && !isRest ? Math.ceil(leftToday / studyDays) : 0,
     nextGoal: nextDays ? Math.ceil(remaining / nextDays) : null,
   };
 }
@@ -95,14 +104,19 @@ function renderCard(exam, today) {
     card.append(el('p', 'goal-label', '시험일이 지났습니다.'));
   } else if (plan.remaining === 0) {
     card.append(el('p', 'goal-label', '오늘 목표'), el('p', 'goal message', '전체 분량을 끝냈습니다'));
+  } else if (plan.studyDays === 0) {
+    card.append(el('p', 'goal-label', '오늘 목표'), el('p', 'goal message', '공부할 날이 없습니다'),
+      el('p', 'sub detail', '쉬는 요일을 줄이면 하루 목표를 다시 계산합니다.'));
+  } else if (plan.isRest) {
+    card.append(el('p', 'goal-label', '오늘 목표'), el('p', 'goal message', '오늘은 쉬는 날'));
   } else {
     card.append(el('p', 'goal-label', '오늘 목표'), el('p', 'goal', amount(plan.goal)));
   }
-  card.append(el('p', 'sub detail', `남은 분량 ${amount(plan.remaining)} / 전체 ${amount(exam.total)}, 남은 공부일 ${plan.studyDays}일`));
-  if (today in exam.logs && plan.remaining > 0 && plan.nextGoal !== null) {
-    card.append(el('p', 'next', `다음 공부일부터 하루 ${amount(plan.nextGoal)}`));
+  card.append(el('p', 'sub detail', `남은 분량 ${amount(plan.remaining)} / 전체 ${amount(exam.total)}, 시험일까지 공부일 ${plan.studyDays}일`));
+  if (plan.daysLeft >= 0 && plan.studyDays > 0 && plan.remaining > 0 && (today in exam.logs || plan.isRest)) {
+    card.append(el('p', 'next', plan.nextGoal === null ? '오늘이 마지막 공부일입니다.' : `다음 공부일부터 하루 ${amount(plan.nextGoal)}`));
   }
-  if (plan.daysLeft >= 0) card.append(renderLogForm(exam, today, plan));
+  if (plan.daysLeft >= 0 && plan.leftToday > 0) card.append(renderLogForm(exam, today, plan));
 
   const del = el('button', 'delete', '시험 삭제');
   del.type = 'button';
@@ -147,6 +161,24 @@ function renderLogForm(exam, today, plan) {
     render();
   });
   return form;
+}
+
+function renderRestDays() {
+  const buttons = [1, 2, 3, 4, 5, 6, 0].map((day) => {
+    const button = el('button', '', WEEK[day]);
+    button.type = 'button';
+    button.setAttribute('aria-label', `${WEEK[day]}요일 쉬기`);
+    button.setAttribute('aria-pressed', state.restDays.includes(day));
+    button.addEventListener('click', () => {
+      const on = !state.restDays.includes(day);
+      state.restDays = on ? [...state.restDays, day] : state.restDays.filter((d) => d !== day);
+      button.setAttribute('aria-pressed', on);
+      save();
+      render();
+    });
+    return button;
+  });
+  $('rest-days').replaceChildren(...buttons);
 }
 
 let shownDate = '';
@@ -194,4 +226,5 @@ $('exam-form').addEventListener('submit', (event) => {
 
 // 앱을 켜 둔 채 날짜가 바뀌어도 다시 볼 때 오늘 기준으로 계산한다
 document.addEventListener('visibilitychange', () => { if (!document.hidden && shownDate !== todayText()) render(); });
+renderRestDays();
 render();
